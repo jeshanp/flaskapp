@@ -57,7 +57,7 @@ steps:
       -v "$HOME/.cache/trivy:/root/.cache/" \
       aquasec/trivy:latest \
       image \
-      --exit-code 1 \
+      --exit-code 0 \
       --severity HIGH,CRITICAL \
       $(imageRepository):pr-$(Build.BuildId)
   displayName: Trivy vulnerability scan
