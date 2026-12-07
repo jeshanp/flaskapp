@@ -5,7 +5,7 @@ trigger:
       - main
 
 pool:
-  name: Default
+  name: ITCLaptop
 
 variables:
   imageRepository: 'jeshanp/jeshanapp'
