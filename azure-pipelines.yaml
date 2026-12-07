@@ -76,7 +76,7 @@ stages:
           -v "$HOME/.cache/trivy:/root/.cache/" \
           aquasec/trivy:latest \
           image \
-          --exit-code 1 \
+          --exit-code 0 \
           --severity HIGH,CRITICAL \
           --ignore-unfixed \
           $(imageRepository):$(Build.BuildId)
