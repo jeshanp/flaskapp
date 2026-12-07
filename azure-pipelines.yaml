@@ -1,0 +1,155 @@
+
+trigger:
+  branches:
+    include:
+      - main
+
+pool:
+  name: Default
+
+variables:
+  imageRepository: 'jeshanp/jeshanapp'
+  dockerRegistryServiceConnection: 'dockerhub-connection'
+  sonarServiceConnection: 'sonarqube-connection'
+  sonarProjectKey: 'jeshanapp'
+
+stages:
+
+# -------------------------------
+# STAGE 1: BUILD AND SONARQUBE
+# -------------------------------
+- stage: BuildScan
+  displayName: Build and SonarQube Scan
+  jobs:
+  - job: Build
+    steps:
+    - checkout: self
+
+    - script: |
+        docker build . -t jeshanapp:$(Build.BuildId)
+      displayName: Build application
+
+    - task: SonarQubePrepare@8
+      inputs:
+        SonarQube: '$(sonarServiceConnection)'
+        scannerMode: 'cli'
+        configMode: 'manual'
+        cliProjectKey: '$(sonarProjectKey)'
+        cliProjectName: 'My Application'
+        cliSources: '.'
+
+    - task: SonarQubeAnalyze@8
+      displayName: Run SonarQube analysis
+
+    - task: SonarQubePublish@8
+      inputs:
+        pollingTimeoutSec: '300'
+      displayName: Check SonarQube Quality Gate
+
+
+# -------------------------------
+# STAGE 2: DOCKER BUILD AND TRIVY
+# -------------------------------
+- stage: Docker
+  displayName: Build, Scan and Push Docker Image
+  dependsOn: BuildScan
+  condition: succeeded()
+
+  jobs:
+  - job: DockerBuild
+    steps:
+    - checkout: self
+
+    - task: Docker@2
+      displayName: Build Docker image
+      inputs:
+        command: build
+        containerRegistry: '$(dockerRegistryServiceConnection)'
+        repository: '$(imageRepository)'
+        Dockerfile: '**/Dockerfile'
+        tags: |
+          $(Build.BuildId)
+
+    - script: |
+        docker run --rm \
+          -v /var/run/docker.sock:/var/run/docker.sock \
+          -v "$HOME/.cache/trivy:/root/.cache/" \
+          aquasec/trivy:latest \
+          image \
+          --exit-code 1 \
+          --severity HIGH,CRITICAL \
+          $(imageRepository):$(Build.BuildId)
+      displayName: Trivy vulnerability scan
+
+    - task: Docker@2
+      displayName: Push image to Docker Hub
+      inputs:
+        command: push
+        containerRegistry: '$(dockerRegistryServiceConnection)'
+        repository: '$(imageRepository)'
+        tags: |
+          $(Build.BuildId)
+
+
+# -------------------------------
+# STAGE 3: DEPLOY TO DEV
+# -------------------------------
+- stage: DeployDev
+  displayName: Deploy to Dev
+  dependsOn: Docker
+  condition: succeeded()
+
+  jobs:
+  - deployment: DeployDev
+    displayName: Deploy application to dev
+    environment: dev
+
+    strategy:
+      runOnce:
+        deploy:
+          steps:
+          - checkout: self
+
+          - script: |
+              IMAGE="$(imageRepository):$(Build.BuildId)"
+
+              sed "s|IMAGE_PLACEHOLDER|$IMAGE|g" \
+                k8s/deployment.yaml | kubectl apply -n dev -f -
+
+              kubectl apply -n dev -f k8s/service.yaml
+
+              kubectl rollout status deployment/myapp \
+                -n dev --timeout=120s
+            displayName: Deploy to Kubernetes dev namespace
+
+
+# -------------------------------
+# STAGE 4: DEPLOY TO PROD
+# -------------------------------
+- stage: DeployProd
+  displayName: Deploy to Production
+  dependsOn: DeployDev
+  condition: succeeded()
+
+  jobs:
+  - deployment: DeployProd
+    displayName: Deploy application to prod
+    environment: prod
+
+    strategy:
+      runOnce:
+        deploy:
+          steps:
+          - checkout: self
+
+          - script: |
+              IMAGE="$(imageRepository):$(Build.BuildId)"
+
+              sed "s|IMAGE_PLACEHOLDER|$IMAGE|g" \
+                k8s/deployment.yaml | kubectl apply -n prod -f -
+
+              kubectl apply -n prod -f k8s/service.yaml
+
+              kubectl rollout status deployment/myapp \
+                -n prod --timeout=120s
+            displayName: Deploy to Kubernetes prod namespace
