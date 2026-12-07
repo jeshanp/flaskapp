@@ -1,0 +1,14 @@
+services:
+  message-app-comp:
+    build: .
+    container_name: message-app-comp
+    ports:
+      - "5000:5000"
+    volumes:
+      - ./data:/app/data
+    networks:
+      - message-network-comp
+
+networks:
+  message-network-comp:
+    driver: bridge
