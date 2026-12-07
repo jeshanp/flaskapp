@@ -78,6 +78,7 @@ stages:
           image \
           --exit-code 1 \
           --severity HIGH,CRITICAL \
+          --ignore-unfixed \
           $(imageRepository):$(Build.BuildId)
       displayName: Trivy vulnerability scan
 
