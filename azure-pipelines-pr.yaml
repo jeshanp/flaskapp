@@ -1,0 +1,63 @@
+
+trigger: none
+
+# Azure Repos Git uses branch policies
+# to trigger PR validation.
+
+pool:
+  name: ITCLaptop
+
+variables:
+  sonarServiceConnection: 'sonarqube-connection'
+  sonarProjectKey: 'jeshanapp'
+  imageRepository: 'jeshanp/jeshanapp'
+
+steps:
+
+- checkout: self
+
+# Build application
+- script: |
+    docker build . -t jeshanapp:$(Build.BuildId)
+  displayName: Build application
+
+# SonarQube preparation
+- task: SonarQubePrepare@8
+  inputs:
+    SonarQube: '$(sonarServiceConnection)'
+    scannerMode: 'cli'
+    configMode: 'manual'
+    cliProjectKey: '$(sonarProjectKey)'
+    cliProjectName: 'My Application'
+    cliSources: '.'
+
+# SonarQube analysis
+- task: SonarQubeAnalyze@8
+  displayName: SonarQube analysis
+
+# Quality gate
+- task: SonarQubePublish@8
+  inputs:
+    pollingTimeoutSec: '300'
+
+# Build Docker image (no push)
+- task: Docker@2
+  displayName: Build Docker image
+  inputs:
+    command: build
+    repository: '$(imageRepository)'
+    Dockerfile: '**/Dockerfile'
+    tags: |
+      pr-$(Build.BuildId)
+
+# Trivy scan
+- script: |
+    docker run --rm \
+      -v /var/run/docker.sock:/var/run/docker.sock \
+      -v "$HOME/.cache/trivy:/root/.cache/" \
+      aquasec/trivy:latest \
+      image \
+      --exit-code 1 \
+      --severity HIGH,CRITICAL \
+      $(imageRepository):pr-$(Build.BuildId)
+  displayName: Trivy vulnerability scan
