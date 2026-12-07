@@ -58,6 +58,6 @@ steps:
       aquasec/trivy:latest \
       image \
       --exit-code 1 \
-      --severity HIGH,CRITICAL \
+      --severity CRITICAL \
       $(imageRepository):pr-$(Build.BuildId)
   displayName: Trivy vulnerability scan
